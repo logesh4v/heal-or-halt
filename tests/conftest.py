@@ -89,7 +89,7 @@ def pytest_runtest_makereport(item, call):
     outcome = yield
     report = outcome.get_result()
     out_dir = os.environ.get("HOH_FAILURES_DIR")
-    if not out_dir or report.when != "call" or not report.failed:
+    if not out_dir or not report.failed:
         return
     from hoh.collect import build_state, write_record
 
@@ -99,4 +99,18 @@ def pytest_runtest_makereport(item, call):
     page = item.funcargs.get("page")
     url = item.funcargs.get("app_url", "")
     state = build_state(test=item.name.split("[")[0], error=error, page=page, url=url)
-    write_record(out_dir, {"test_id": item.nodeid, "state": state, "raw_error": error[:2000]})
+    write_record(out_dir, {"test_id": item.nodeid, "phase": report.when, "state": state,
+                           "raw_error": error[:2000]})
+
+
+def pytest_collectreport(report):
+    """Collection errors never reach pytest_runtest_makereport; record them as evidence too."""
+    out_dir = os.environ.get("HOH_FAILURES_DIR")
+    if not out_dir or not report.failed:
+        return
+    from hoh.collect import build_state, write_record
+
+    error = report.longreprtext
+    state = build_state(test=report.nodeid, error=error, page=None, url="")
+    write_record(out_dir, {"test_id": report.nodeid, "phase": "collection", "state": state,
+                           "raw_error": error[:2000]})

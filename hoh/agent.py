@@ -81,6 +81,18 @@ class Group:
         return m[-1] if m else ""
 
 
+class SuiteResult(list):
+    """One pytest run's collector records, with the exit code that decides whether it is green."""
+
+    def __init__(self, records: list[dict], returncode: int):
+        super().__init__(records)
+        self.returncode = returncode
+
+    @property
+    def ok(self) -> bool:
+        return self.returncode == 0
+
+
 @dataclass
 class Run:
     label: str                      # mutation id, or the repo folder name for `hoh run`
@@ -101,13 +113,14 @@ class Run:
             env["HOH_BASELINE"] = str(self.baseline)
         return env
 
-    def run_suite(self, tag: str) -> list[dict]:
+    def run_suite(self, tag: str) -> SuiteResult:
         failures = self.ws / ".hoh" / tag
         shutil.rmtree(failures, ignore_errors=True)
         failures.mkdir(parents=True)
-        subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "tests"], cwd=self.ws,
-                       env=self.env(failures), capture_output=True, text=True, timeout=300)
-        return [json.loads(f.read_text()) for f in sorted(failures.glob("*.json"))]
+        proc = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "tests"], cwd=self.ws,
+                              env=self.env(failures), capture_output=True, text=True, timeout=300)
+        records = [json.loads(f.read_text()) for f in sorted(failures.glob("*.json"))]
+        return SuiteResult(records, proc.returncode)
 
 
 def setup_workspace(m: Mutation) -> Path:
@@ -115,7 +128,9 @@ def setup_workspace(m: Mutation) -> Path:
     ws = DEMO / m.id
     shutil.rmtree(ws, ignore_errors=True)
     (ws / "app").mkdir(parents=True)
-    shutil.copytree(ROOT / "tests", ws / "tests", ignore=shutil.ignore_patterns("__pycache__", "test_policy_bands.py", "test_gate.py", "test_cli.py"))
+    shutil.copytree(ROOT / "tests", ws / "tests",
+                    ignore=shutil.ignore_patterns("__pycache__", "test_policy_bands.py", "test_gate.py",
+                                                  "test_cli.py", "test_rerun_exit_code.py"))
     shutil.copy(ROOT / "pytest.ini", ws / "pytest.ini")
     shutil.copy(ROOT / "demo-app" / "index.html", ws / "app" / "index.html")
     (ws / ".gitignore").write_text(".hoh/\n__pycache__/\n")
@@ -273,12 +288,16 @@ def make_tools(run: Run):
     @tool
     def rerun_tests() -> str:
         """Re-run the whole suite after a fix and report whether it is green."""
-        left = run.run_suite("rerun")
-        run.current.rerun_green = not left
-        say(f"  [rerun]   {'GREEN' if not left else f'RED, {len(left)} failing'}")
-        if not left:
+        result = run.run_suite("rerun")
+        run.current.rerun_green = result.ok
+        if result.ok:
+            say("  [rerun]   GREEN")
             return "GREEN: all tests pass"
-        return "RED: " + json.dumps([{"test": r["state"]["step"], "error": r["state"]["error"]} for r in left],
+        say(f"  [rerun]   RED, pytest exit {result.returncode}, {len(result)} collector record(s)")
+        if not result:
+            return (f"RED: pytest exited {result.returncode} with no failure records "
+                    "(setup or collection error, or no tests collected)")
+        return "RED: " + json.dumps([{"test": r["state"]["step"], "error": r["state"]["error"]} for r in result],
                                     ensure_ascii=False)
 
     @tool
@@ -402,10 +421,17 @@ def heal_or_halt(run: Run, redteam: bool = False) -> Run:
     from strands import Agent
     from strands.models import BedrockModel
 
-    failures = run.run_suite("initial")
-    say(f"  [suite]   {len(failures)} failing test(s)")
+    suite = run.run_suite("initial")
+    say(f"  [suite]   {len(suite)} failing test(s)")
+    if not suite:
+        if suite.ok:
+            say("  [agent]   suite is green: nothing to heal or halt")
+        else:
+            say(f"  [agent]   suite did not run cleanly (pytest exit {suite.returncode}): nothing to heal")
+        return run
+    failures = [r for r in suite if r.get("phase", "call") == "call"]
     if not failures:
-        say("  [agent]   suite is green: nothing to heal or halt")
+        say(f"  [agent]   suite did not run cleanly (pytest exit {suite.returncode}): nothing to heal")
         return run
     by_loc: dict[str, list[dict]] = {}
     for f in failures:
