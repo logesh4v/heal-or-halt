@@ -10,7 +10,9 @@ from hoh.agent import Group, Run, make_gate, make_tools
 from hoh.collect import ROOT
 
 FAILING = "def test_example():\n    assert 1 == 2\n"
-PASSING = "def test_example():\n    assert 1 == 1\n"
+# Different length from FAILING on purpose: CPython's timestamp pyc check uses source size,
+# and a same-size rewrite within one second would run the stale failing test.
+PASSING = "def test_example():\n    assert 1 == 1  # healed\n"
 SETUP_ERROR = '''\
 import pytest
 
