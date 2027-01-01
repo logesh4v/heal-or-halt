@@ -90,7 +90,7 @@ class SuiteResult(list):
 
     @property
     def ok(self) -> bool:
-        return self.returncode == 0
+        return self.returncode == 0 and not self
 
 
 @dataclass

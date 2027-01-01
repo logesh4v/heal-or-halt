@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from types import SimpleNamespace
 
@@ -29,6 +30,15 @@ import module_that_does_not_exist_hoh
 def test_example():
     assert True
 '''
+PYTEST_EXIT_AFTER_FAILURE = '''\
+import pytest
+
+def test_example():
+    assert 1 == 2
+
+def test_stop():
+    pytest.exit("stop after failure", returncode=0)
+'''
 
 
 def make_workspace(tmp_path, test_source):
@@ -39,11 +49,22 @@ def make_workspace(tmp_path, test_source):
     return ws
 
 
+def assert_rerun_records(run, *, count, phase=None, a11y_diff=None):
+    records = [json.loads(p.read_text()) for p in sorted((run.ws / ".hoh" / "rerun").glob("*.json"))]
+    assert len(records) == count
+    if phase is not None:
+        assert [r["phase"] for r in records] == [phase] * count
+    if a11y_diff is not None:
+        assert [r["state"]["a11y_diff"] for r in records] == [a11y_diff] * count
+
+
 def healed_run(ws):
     """A call-phase failure the collector saw, then a heal verdict, like the agent's first pass."""
     run = Run("repro", ws=ws)
     baseline = run.run_suite("baseline")
     assert len(baseline) == 1
+    assert [r["phase"] for r in baseline] == ["call"]
+    assert [r["state"]["a11y_diff"] for r in baseline] == ["(no page snapshot)"]
     run.current = Group(
         locator='get_by_role("button", name="Go")',
         records=list(baseline),
@@ -69,18 +90,28 @@ def test_setup_error_after_heal_is_red_and_denies_open_pr(tmp_path):
     run = healed_run(make_workspace(tmp_path, FAILING))
     (run.ws / "tests" / "test_example.py").write_text(SETUP_ERROR)
     assert_red_and_open_pr_denied(run)
+    assert_rerun_records(run, count=1, phase="setup", a11y_diff="(no page snapshot)")
 
 
 def test_collection_error_after_heal_is_red_and_denies_open_pr(tmp_path):
     run = healed_run(make_workspace(tmp_path, FAILING))
     (run.ws / "tests" / "test_example.py").write_text(COLLECTION_ERROR)
     assert_red_and_open_pr_denied(run)
+    assert_rerun_records(run, count=1, phase="collection", a11y_diff="(no page snapshot)")
 
 
 def test_no_tests_collected_is_red_and_denies_open_pr(tmp_path):
     run = healed_run(make_workspace(tmp_path, FAILING))
     (run.ws / "tests" / "test_example.py").unlink()
     assert_red_and_open_pr_denied(run)
+    assert_rerun_records(run, count=0)
+
+
+def test_zero_exit_with_failure_record_is_red_and_denies_open_pr(tmp_path):
+    run = healed_run(make_workspace(tmp_path, FAILING))
+    (run.ws / "tests" / "test_example.py").write_text(PYTEST_EXIT_AFTER_FAILURE)
+    assert_red_and_open_pr_denied(run)
+    assert_rerun_records(run, count=1, phase="call", a11y_diff="(no page snapshot)")
 
 
 def test_passing_suite_after_heal_is_green_and_allows_open_pr(tmp_path):
