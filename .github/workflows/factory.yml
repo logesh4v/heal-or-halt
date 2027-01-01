@@ -1,0 +1,69 @@
+name: Factory
+# Hands work to the Logesh Factory deployment (Strands Factory on AgentCore), authenticated with
+# this job's GitHub OIDC token. No secret is stored here. Only the repo owner can trigger runs.
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: "30 3 * * 1"   # Mondays 09:00 IST
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: What to ask the factory
+        required: true
+permissions:
+  id-token: write
+  contents: read
+env:
+  FACTORY_URL: https://0kb25uplsh.execute-api.us-east-1.amazonaws.com
+jobs:
+  triage:
+    if: github.event_name == 'issues' && github.event.issue.author_association == 'OWNER'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: strands-agents/devtools/strands-factory/action@2033352eab802ad987f2147d3befb6ad537f2f79
+        with:
+          url: ${{ env.FACTORY_URL }}
+          session: issue:${{ github.event.issue.number }}
+          prompt: |
+            Use the triage skill on this issue. Reproduce it if it is a bug report. Post one comment
+            with what you found. Do not open a pull request unless the comment says so.
+  command:
+    # "/factory <request>" in a comment by the repo owner, on an issue or a pull request.
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.comment.author_association == 'OWNER' &&
+      startsWith(github.event.comment.body, '/factory')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: strands-agents/devtools/strands-factory/action@2033352eab802ad987f2147d3befb6ad537f2f79
+        with:
+          url: ${{ env.FACTORY_URL }}
+          session: ${{ github.event.issue.pull_request && 'pr' || 'issue' }}:${{ github.event.issue.number }}
+          prompt: |
+            The repository owner left a comment starting with "/factory" on this item
+            (comment id ${{ github.event.comment.id }}). Read that comment and do what it asks,
+            following AGENTS.md. Reply on the same item.
+  weekly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: strands-agents/devtools/strands-factory/action@2033352eab802ad987f2147d3befb6ad537f2f79
+        with:
+          url: ${{ env.FACTORY_URL }}
+          session: weekly-health
+          prompt: |
+            Weekly health check of this repository: run the test suite as AGENTS.md says, look at
+            open issues and pull requests, and check for outdated pinned dependencies. Open at most
+            one issue titled "[factory-weekly] <date>" with the findings, or none if all is well.
+  manual:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: strands-agents/devtools/strands-factory/action@2033352eab802ad987f2147d3befb6ad537f2f79
+        with:
+          url: ${{ env.FACTORY_URL }}
+          session: manual-${{ github.run_id }}
+          prompt: ${{ inputs.prompt }}
