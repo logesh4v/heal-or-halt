@@ -59,13 +59,13 @@ def snapshot_now(page, url: str) -> str:
 def build_state(*, test: str, error: str, page, url: str, commit: str | None = None) -> dict:
     base = Path(os.environ.get("HOH_BASELINE", BASELINE))  # `hoh run` points this at the repo's last green commit
     baseline = base.read_text() if base.exists() else ""
-    now = snapshot_now(page, url) if page is not None else ""
+    now = snapshot_now(page, url) if page is not None else None
     head = first_lines(error)
     return {
         "step": test,
         "locator": extract_locator(error) or "(none)",
         "error": head,
-        "a11y_diff": aria_diff(baseline, now),
+        "a11y_diff": aria_diff(baseline, now) if now is not None else "(no page snapshot)",
         "commit": commit or os.environ.get("HOH_COMMIT", "(unknown)"),
     }
 

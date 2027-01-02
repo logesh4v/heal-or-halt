@@ -73,7 +73,8 @@ def playground(dest: Path) -> Path:
     (dest / "app").mkdir(parents=True)
     shutil.copy(ROOT / "demo-app" / "index.html", dest / "app" / "index.html")
     shutil.copytree(ROOT / "tests", dest / "tests",
-                    ignore=shutil.ignore_patterns("__pycache__", "test_policy_bands.py", "test_gate.py", "test_cli.py"))
+                    ignore=shutil.ignore_patterns("__pycache__", "test_policy_bands.py", "test_gate.py",
+                                                  "test_cli.py", "test_rerun_exit_code.py"))
     shutil.copy(ROOT / "pytest.ini", dest / "pytest.ini")
     (dest / ".gitignore").write_text(".hoh/\n__pycache__/\n*.md\n")
     git = lambda *a: subprocess.run(["git", *a], cwd=dest, check=True, capture_output=True, text=True)  # noqa: E731

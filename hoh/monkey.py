@@ -109,7 +109,8 @@ def run_mutation(m: Mutation, work: Path, timeout_ms: int = 2000) -> list[dict]:
     shutil.rmtree(ws, ignore_errors=True)
     (ws / "app").mkdir(parents=True)
     (ws / "failures").mkdir()
-    shutil.copytree(TESTS, ws / "tests", ignore=shutil.ignore_patterns("__pycache__", "test_policy_bands.py", "test_gate.py", "test_cli.py"))
+    shutil.copytree(TESTS, ws / "tests", ignore=shutil.ignore_patterns(
+        "__pycache__", "test_policy_bands.py", "test_gate.py", "test_cli.py", "test_rerun_exit_code.py"))
     shutil.copy(ROOT / "pytest.ini", ws / "pytest.ini")
     (ws / "app" / "index.html").write_text(m.build_app())
     test_file = ws / "tests" / "test_splitpay_e2e.py"
@@ -125,7 +126,8 @@ def run_mutation(m: Mutation, work: Path, timeout_ms: int = 2000) -> list[dict]:
     rows = []
     for f in sorted((ws / "failures").glob("*.json")):
         rec = json.loads(f.read_text())
-        rows.append({"mutation": m.id, "truth": m.truth, **rec})
+        if rec.get("phase", "call") == "call":
+            rows.append({"mutation": m.id, "truth": m.truth, **rec})
     return rows
 
 
