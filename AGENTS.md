@@ -30,7 +30,7 @@ git config --global user.email "agent@example.com"; git config --global user.nam
 python -m pytest -o addopts="-q"
 ```
 
-All 33 tests should pass. `pytest.ini` sets `--browser-channel chrome` for macOS; Google Chrome has
+All tests should pass. `pytest.ini` sets `--browser-channel chrome` for macOS; Google Chrome has
 no Linux arm64 build, so on Linux override it with `-o addopts="-q"` as above (Playwright's
 bundled Chromium is used instead).
 
